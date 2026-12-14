@@ -13,6 +13,7 @@
 //! dclick 300 200         double click
 //! drag 300 200 60 110    press at the first point, release at the second
 //! scroll -400            turn the wheel (negative = content moves up)
+//! sscroll 120            turn the wheel with Shift held
 //! key ArrowDown          press a key; modifiers first: key ctrl+F
 //! text hello world       type text
 //! shot out.png           save a screenshot
@@ -132,6 +133,22 @@ impl Script {
                     modifiers: Modifiers::NONE,
                 }]);
                 self.idle(3);
+            }
+            "sscroll" => {
+                let dy: f32 = parts.get(1)?.parse().ok()?;
+                self.frame(vec![
+                    Event::ModifiersChanged(Modifiers::SHIFT),
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: Vec2::new(0.0, dy),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
+                        modifiers: Modifiers::SHIFT,
+                    },
+                ]);
+                self.idle(12);
+                self.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+                self.idle(2);
             }
             "key" => {
                 let mut modifiers = Modifiers::NONE;

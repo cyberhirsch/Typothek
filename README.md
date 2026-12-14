@@ -76,6 +76,8 @@ another place.
 | F | Favorite |
 | T, then 1–9 and 0 | Tag palette |
 | P | Pin to compare |
+| Del | Remove the selected families from the open list or project (font files are never deleted) |
+| Shift + mouse wheel | Change the preview size |
 | Esc | Close the detail panel |
 
 ## How it is built

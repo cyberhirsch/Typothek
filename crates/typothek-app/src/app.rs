@@ -681,6 +681,30 @@ impl App {
         Some(self.rep_face[fam as usize])
     }
 
+    /// Shift and the mouse wheel change the preview size instead of scrolling.
+    fn wheel_size(&mut self, ctx: &egui::Context) {
+        let turned = ctx.input_mut(|i| {
+            if !i.modifiers.shift {
+                return 0.0;
+            }
+            // With Shift held the wheel arrives as sideways scrolling.
+            let d = i.smooth_scroll_delta;
+            let v = if d.y != 0.0 { d.y } else { d.x };
+            if v != 0.0 {
+                i.smooth_scroll_delta = Vec2::ZERO;
+            }
+            v
+        });
+        if turned != 0.0 {
+            // One notch of the wheel is about 4 pt.
+            let size = (self.size_pt + turned * 0.1).clamp(8.0, 120.0);
+            if size != self.size_pt {
+                self.size_pt = size;
+                self.save_setting("size_pt", &format!("{:.0}", self.size_pt));
+            }
+        }
+    }
+
     fn keyboard(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || self.dialogs.any_open() {
             return;
@@ -707,6 +731,19 @@ impl App {
         }
         if pressed(K::F) {
             self.toggle_favorite();
+        }
+        if pressed(K::Delete) && !self.selection.is_empty() {
+            // Delete takes the selected families out of the open list. It
+            // never touches font files.
+            match self.current_list() {
+                Some(list) => {
+                    self.remove_selection_from_list(list);
+                    // The removed families are gone from this view.
+                    self.selection.clear();
+                    self.selected_family = None;
+                }
+                None => self.status = "Open a list or project to remove fonts from it. Font files are never deleted.".into(),
+            }
         }
         let n = self.rows.len();
         if n == 0 {
@@ -1344,6 +1381,7 @@ impl eframe::App for App {
             }
         }
         self.keyboard(&ctx);
+        self.wheel_size(&ctx);
 
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.add_space(3.0);

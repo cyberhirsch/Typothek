@@ -138,14 +138,15 @@ impl App {
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let label = self.user.lists.iter().find(|l| l.id == list).map(|l| l.name.clone()).unwrap_or_default();
         let r = user::add_to_list(&self.db, list, &refs);
-        self.after_change(r, &format!("Added {} families to {}", names.len(), label));
+        self.after_change(r, &format!("Added {} to {}", families_text(names.len()), label));
     }
 
     pub(crate) fn remove_selection_from_list(&mut self, list: i64) {
         let names = self.sel_names();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let label = self.user.lists.iter().find(|l| l.id == list).map(|l| l.name.clone()).unwrap_or_default();
         let r = user::remove_from_list(&self.db, list, &refs);
-        self.after_change(r, "");
+        self.after_change(r, &format!("Removed {} from {}", families_text(names.len()), label));
     }
 
     /// The list the side panel has chosen, if exactly one.
@@ -566,4 +567,9 @@ impl App {
         let name = self.user.lists.iter().find(|l| l.id == list).map(|l| l.name.clone()).unwrap_or_default();
         self.dialogs.export = Some(ExportDialog { name, items });
     }
+}
+
+/// "1 family" or "3 families".
+fn families_text(n: usize) -> String {
+    if n == 1 { "1 family".to_string() } else { format!("{n} families") }
 }
