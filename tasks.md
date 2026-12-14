@@ -293,3 +293,12 @@ Cold files: after the restart the generated library's files were no longer in th
 Software renderer in place of an integrated GPU (`--software`, Microsoft Basic Render Driver, 11,248 rows): 167 ms per frame in slow scrolling, 217 ms in fast scrolling, 300 ms per keystroke. Typothek is not usable without a GPU. An integrated GPU is much faster than this renderer, so this is a floor, not a forecast; no integrated GPU was at hand.
 
 Vsync: frame times were the same with vsync on and off (about 2 ms), so the display set-up of this PC does not hold frames back and vsync could not be tested here.
+
+### After 0.1.0 (2026-12-14)
+
+- Del removes the selected families from the open list or project; Shift and the mouse wheel change the preview size.
+- Favorites are hearts: a heart after every family name toggles the favorite.
+- Ratings: 1 to 5 stars per family (keys 1 to 5 and 0, row menu, detail panel), as a filter group and a sort order, and "Hide 1-star fonts".
+- `--no-defaults` in the app leaves Windows' font folders out; the screenshots in `docs/screenshots` were taken that way from the Google Fonts collection only.
+- Found while taking them: Noto Color Emoji keeps 2,664 glyphs in one SVG document of 14 MB, which the size limit skipped, so most emoji were not drawn. Large documents are no longer parsed whole; only the glyph and what it refers to is. Checked on screen with ten emoji at 12 to 64 px. This is the first real SVG color font Typothek was tried with.
+- Not rebuilt after these changes: the portable zip and the installer.

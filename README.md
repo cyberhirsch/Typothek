@@ -6,6 +6,11 @@ font files.
 
 ![List with the detail panel](docs/screenshots/list-and-detail.png)
 
+| | |
+|---|---|
+| ![Grid with filters](docs/screenshots/filtered-grid.png) | ![A project on the light ground](docs/screenshots/project-light.png) |
+| ![Color fonts](docs/screenshots/color-fonts.png) | The screenshots show the Google Fonts collection: a smart list with the detail panel, the grid filtered by feeling and technology, a project with its styles, and color emoji. |
+
 Status: version 0.1.0, a first working build. Read "Known limits" before you
 rely on it.
 
@@ -109,10 +114,11 @@ More in [docs](docs).
   restart to see a font.
 - License detection is a heuristic; see
   [docs/license-detection.md](docs/license-detection.md).
-- Color fonts: COLR, SVG and PNG bitmap glyphs are drawn, but SVG and bitmap
-  glyphs were checked with small test fonts only. Mixed left-to-right and
-  right-to-left text is ordered by a simple rule, not the full Unicode
-  algorithm.
+- Color fonts: COLR (version 0), SVG and PNG bitmap glyphs are drawn. SVG was
+  checked with Noto Color Emoji, bitmaps with a small test font only. COLR
+  version 1 is not drawn; such fonts show their SVG glyphs if they have them.
+  Mixed left-to-right and right-to-left text is ordered by a simple rule, not
+  the full Unicode algorithm.
 - The Google Fonts tag data is not part of Typothek and its license is not
   stated in that repository; `seed-tags` reads your own copy.
 - The interface uses the look of its UI library with adjusted colors.

@@ -1035,6 +1035,10 @@ impl App {
             if let Some(r) = sel_row {
                 if r < self.visible.start + 1 {
                     self.force_offset = Some(r as f32 * row_h);
+                } else if r >= self.visible.end + self.visible.len().max(1) {
+                    // A jump of more than a page: show the row near the top,
+                    // with what follows it, not at the bottom edge.
+                    self.force_offset = Some(r.saturating_sub(2) as f32 * row_h);
                 } else if r + 1 >= self.visible.end {
                     self.force_offset = Some(((r + 1) as f32 * row_h - self.list_height).max(0.0));
                 }

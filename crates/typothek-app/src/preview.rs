@@ -716,6 +716,8 @@ struct SvgGlyphs<'a> {
     records: Vec<(u16, u16, usize, usize)>,
     /// Parsed documents by record; `None` if one could not be read.
     trees: HashMap<usize, Option<resvg::usvg::Tree>>,
+    /// Glyphs of large documents, each parsed on its own.
+    single: HashMap<u16, Option<resvg::usvg::Tree>>,
     /// Pixels per font unit.
     scale: f32,
 }
@@ -746,7 +748,7 @@ impl<'a> SvgGlyphs<'a> {
                 records.push((start, end, offset, len));
             }
         }
-        Some(SvgGlyphs { table, records, trees: HashMap::new(), scale })
+        Some(SvgGlyphs { table, records, trees: HashMap::new(), single: HashMap::new(), scale })
     }
 
     fn render(&mut self, glyph: u16) -> Option<SvgImage> {
@@ -754,11 +756,18 @@ impl<'a> SvgGlyphs<'a> {
         let rec = self.records.iter().position(|r| r.0 <= glyph && glyph <= r.1)?;
         let (_, _, offset, len) = self.records[rec];
         let table = self.table;
-        let tree = self
-            .trees
-            .entry(rec)
-            .or_insert_with(|| {
-                let raw = &table[offset..offset + len];
+        let raw_doc = &table[offset..offset + len];
+        let big = len > BIG_SVG_BYTES && !raw_doc.starts_with(&[0x1f, 0x8b]);
+        let tree = if big {
+            // One document for thousands of glyphs (Noto Color Emoji has
+            // 14 MB for 2,664): only this glyph and what it refers to is parsed.
+            self.single.entry(glyph).or_insert_with(|| {
+                let doc = single_glyph_doc(raw_doc, offset, glyph)?;
+                usvg::Tree::from_data(&doc, &usvg::Options::default(), &closed_resolvers()).ok()
+            })
+        } else {
+            self.trees.entry(rec).or_insert_with(|| {
+                let raw = raw_doc;
                 // Documents may be gzip-compressed.
                 let mut text = Vec::new();
                 let data: &[u8] = if raw.starts_with(&[0x1f, 0x8b]) {
@@ -768,16 +777,10 @@ impl<'a> SvgGlyphs<'a> {
                 } else {
                     raw
                 };
-                // A font's SVG must not make Typothek open other files.
-                let resolvers = usvg::Resolvers {
-                    image_href: usvg::ImageHrefResolver {
-                        resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-                        resolve_string: Box::new(|_, _, _| None),
-                    },
-                };
-                usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers).ok()
+                usvg::Tree::from_data(data, &usvg::Options::default(), &closed_resolvers()).ok()
             })
-            .as_ref()?;
+        }
+        .as_ref()?;
         let node = tree.node_by_id(&format!("glyph{glyph}"))?;
         let bbox = node.abs_layer_bounding_box()?;
         // The document's origin is the glyph's origin on the baseline, y down.
@@ -797,4 +800,126 @@ impl<'a> SvgGlyphs<'a> {
 }
 
 /// Largest SVG document read from a font.
-const MAX_SVG_BYTES: usize = 8 << 20;
+const MAX_SVG_BYTES: usize = 64 << 20;
+/// From this size up a document is not parsed whole.
+const BIG_SVG_BYTES: usize = 256 << 10;
+
+/// A font's SVG must not make Typothek open other files.
+fn closed_resolvers() -> resvg::usvg::Resolvers<'static> {
+    resvg::usvg::Resolvers {
+        image_href: resvg::usvg::ImageHrefResolver {
+            resolve_data: resvg::usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+    }
+}
+
+fn find_bytes(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    hay.get(from..)?.windows(needle.len()).position(|w| w == needle).map(|i| i + from)
+}
+
+/// End of the element that starts at `start` (a `<`), one past its last byte.
+fn element_end(doc: &[u8], start: usize) -> Option<usize> {
+    let name_end = start + 1 + doc.get(start + 1..)?.iter().position(|c| matches!(c, b' ' | b'>' | b'/' | b'\n' | b'\t' | b'\r'))?;
+    let name = &doc[start + 1..name_end];
+    let open_end = find_bytes(doc, b">", name_end)?;
+    if doc[open_end - 1] == b'/' {
+        return Some(open_end + 1);
+    }
+    let mut depth = 1;
+    let mut at = open_end + 1;
+    loop {
+        let lt = find_bytes(doc, b"<", at)?;
+        let rest = &doc[lt + 1..];
+        let gt = find_bytes(doc, b">", lt)?;
+        if rest.starts_with(b"/") && rest[1..].starts_with(name) {
+            depth -= 1;
+            if depth == 0 {
+                return Some(gt + 1);
+            }
+        } else if rest.starts_with(name)
+            && rest.get(name.len()).is_some_and(|c| matches!(c, b' ' | b'>' | b'/' | b'\n' | b'\t' | b'\r'))
+            && doc[gt - 1] != b'/'
+        {
+            depth += 1;
+        }
+        at = gt + 1;
+    }
+}
+
+thread_local! {
+    /// Where each element with an id starts, per large document. Keyed by
+    /// the document's place and size in its font and its first bytes.
+    static SVG_IDS: std::cell::RefCell<HashMap<(usize, usize, u64), std::rc::Rc<HashMap<Box<[u8]>, u32>>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+fn id_index(doc: &[u8], offset: usize) -> std::rc::Rc<HashMap<Box<[u8]>, u32>> {
+    let head = doc.iter().take(256).fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(*b as u64));
+    SVG_IDS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 8 {
+            cache.clear();
+        }
+        cache
+            .entry((offset, doc.len(), head))
+            .or_insert_with(|| {
+                let mut ids = HashMap::new();
+                let mut at = 0;
+                while let Some(i) = find_bytes(doc, b" id=\"", at) {
+                    let id_start = i + 5;
+                    let Some(len) = doc[id_start..].iter().position(|c| *c == b'"') else { break };
+                    if let Some(tag) = doc[..i].iter().rposition(|c| *c == b'<') {
+                        ids.insert(doc[id_start..id_start + len].into(), tag as u32);
+                    }
+                    at = id_start + len;
+                }
+                std::rc::Rc::new(ids)
+            })
+            .clone()
+    })
+}
+
+/// A small document with one glyph of a large one and everything it refers to.
+fn single_glyph_doc(doc: &[u8], offset: usize, glyph: u16) -> Option<Vec<u8>> {
+    let ids = id_index(doc, offset);
+    let element = |id: &[u8]| -> Option<&[u8]> {
+        let start = *ids.get(id)? as usize;
+        Some(&doc[start..element_end(doc, start)?])
+    };
+    let root = element(format!("glyph{glyph}").as_bytes())?;
+    // Follow href="#id" and url(#id), also inside what they point to.
+    let mut wanted: Vec<Box<[u8]>> = Vec::new();
+    let mut seen: HashSet<Box<[u8]>> = HashSet::new();
+    let mut defs: Vec<&[u8]> = Vec::new();
+    let scan = |text: &[u8], wanted: &mut Vec<Box<[u8]>>| {
+        for (mark, close) in [(&b"href=\"#"[..], b'"'), (&b"url(#"[..], b')')] {
+            let mut at = 0;
+            while let Some(i) = find_bytes(text, mark, at) {
+                let start = i + mark.len();
+                let Some(len) = text[start..].iter().position(|c| *c == close) else { break };
+                wanted.push(text[start..start + len].into());
+                at = start + len;
+            }
+        }
+    };
+    scan(root, &mut wanted);
+    while let Some(id) = wanted.pop() {
+        if seen.len() > 4000 || !seen.insert(id.clone()) {
+            continue;
+        }
+        if let Some(e) = element(&id) {
+            scan(e, &mut wanted);
+            defs.push(e);
+        }
+    }
+    let mut out = Vec::with_capacity(root.len() + defs.iter().map(|d| d.len()).sum::<usize>() + 160);
+    out.extend_from_slice(b"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs>");
+    for d in &defs {
+        out.extend_from_slice(d);
+    }
+    out.extend_from_slice(b"</defs>");
+    out.extend_from_slice(root);
+    out.extend_from_slice(b"</svg>");
+    Some(out)
+}

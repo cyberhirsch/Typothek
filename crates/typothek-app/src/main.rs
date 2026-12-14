@@ -4,7 +4,7 @@
 //!                 [--view list|grid] [--select <family>] [--expand] [--light]
 //!                 [--text <preview text>] [--filter "group=key|key;group=key"]
 //!                 [--bench <out.json>] [--screenshot <out.png>] [--script <steps.txt>]
-//!                 [--software] [--no-vsync]
+//!                 [--software] [--no-vsync] [--no-defaults]
 
 // No console window beside the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -104,6 +104,8 @@ fn main() -> eframe::Result {
     let mut dirs: Vec<PathBuf> = Vec::new();
     // For tests: draw on the software renderer; do not wait for the screen refresh.
     let (mut software, mut vsync) = (false, true);
+    // Leave Windows' own font folders out of the library.
+    let mut defaults = true;
     let mut i = 0;
     while i < args.len() {
         let val = args.get(i + 1).cloned().unwrap_or_default();
@@ -126,6 +128,7 @@ fn main() -> eframe::Result {
                     "--light" => opts.light = true,
                     "--software" => software = true,
                     "--no-vsync" => vsync = false,
+                    "--no-defaults" => defaults = false,
                     _ => eprintln!("unknown argument: {other}"),
                 }
             }
@@ -134,7 +137,9 @@ fn main() -> eframe::Result {
     }
 
     let db = match Db::open(&opts.db_path).and_then(|db| {
-        db.ensure_default_sources()?;
+        if defaults {
+            db.ensure_default_sources()?;
+        }
         for d in &dirs {
             let d = std::path::absolute(d).unwrap_or_else(|_| d.clone());
             db.add_source(&d, "folder", false)?;
