@@ -1,0 +1,23 @@
+[package]
+name = "typothek-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Typothek, an open-source font manager for Windows"
+
+[dependencies]
+eframe = "0.38.0"
+flate2 = "1.1.11"
+memmap2 = "0.9.12"
+png = "0.18.1"
+resvg = { version = "0.51.0", default-features = false }
+rfd = "0.18.0"
+swash = "0.2.10"
+typothek-core = { version = "0.1.0", path = "../typothek-core" }
+unicode_names2 = "4.0.0"
+windows-sys = { version = "0.101.0", features = ["Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Foundation"] }
+wuff = "0.2.10"
+
+[[bin]]
+name = "typothek"
+path = "src/main.rs"

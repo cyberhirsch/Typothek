@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Installer for Typothek, for the WiX Toolset 5.
+     Build the programs first (cargo build -r), then from the repository root:
+       wix build packaging\typothek.wxs -o target\installer\Typothek-0.1.0.msi
+     Installs for the current user only; no administrator rights needed. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Typothek" Manufacturer="The Typothek authors" Version="0.1.0"
+           UpgradeCode="6E0B1D4E-52C4-4C0B-9B62-7A1C5F0C2A12" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Typothek is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Typothek">
+          <Component Id="Main" Guid="4F0D3B7A-0B3E-4B0C-A4B8-7B6B4C3D9E21">
+            <File Id="AppExe" Source="target\release\typothek.exe" />
+            <File Id="CliExe" Source="target\release\typothek-cli.exe" />
+            <File Id="Readme" Source="README.md" />
+            <File Id="License" Source="LICENSE" />
+            <RegistryValue Root="HKCU" Key="Software\Typothek" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="9A7C1E52-6D0F-4E7B-8F4A-2C5D8E1B7A33">
+        <Shortcut Id="StartShortcut" Name="Typothek" Target="[INSTALLFOLDER]typothek.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Typothek" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- No activated font may be left behind in Windows. -->
+    <CustomAction Id="DeactivateFonts" FileRef="CliExe" ExeCommand="deactivate-all"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="DeactivateFonts" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Complete">
+      <ComponentRef Id="Main" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Package>
+</Wix>

@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/typothek-core", "crates/typothek-cli", "crates/typothek-app"]
+exclude = ["spikes"]
+
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,76 @@
+# Known licenses for checking Typothek's license detection.
+# Format: family,class   (classes: ofl apache ufl public-domain personal commercial bundled)
+# The labels were written from memory of the Google Fonts catalogue and of
+# what ships with Windows. They were not checked against each foundry's
+# own statement, so a mismatch can also be an error in this file.
+Alegreya,ofl
+Alegreya Sans,ofl
+Archivo,ofl
+Arvo,ofl
+Barlow,ofl
+Bebas Neue,ofl
+Bitter,ofl
+Cabin,ofl
+Cardo,ofl
+Caveat,ofl
+Chivo,ofl
+Cinzel,ofl
+Cormorant Garamond,ofl
+Crimson Pro,ofl
+Dosis,ofl
+EB Garamond,ofl
+Figtree,ofl
+Fira Mono,ofl
+Fira Sans,ofl
+Fraunces,ofl
+Great Vibes,ofl
+Hind,ofl
+IBM Plex Mono,ofl
+Inter,ofl
+Josefin Sans,ofl
+Jost,ofl
+Kalam,ofl
+Lato,ofl
+Libre Baskerville,ofl
+Libre Franklin,ofl
+Literata,ofl
+Merriweather,ofl
+Montserrat,ofl
+Mulish,ofl
+Newsreader,ofl
+Nunito Sans,ofl
+Old Standard TT,ofl
+Oswald,ofl
+Outfit,ofl
+Overpass,ofl
+PT Sans,ofl
+PT Serif,ofl
+Playfair Display,ofl
+Public Sans,ofl
+Rubik,ofl
+Source Code Pro,ofl
+Source Sans 3,ofl
+Source Serif 4,ofl
+Space Mono,ofl
+Spectral,ofl
+Teko,ofl
+Vollkorn,ofl
+Zilla Slab,ofl
+Roboto Slab,apache
+Roboto Condensed,apache
+Special Elite,apache
+Ultra,apache
+Yellowtail,apache
+Arial,bundled
+Times New Roman,bundled
+Calibri,bundled
+Cambria,bundled
+Consolas,bundled
+Segoe UI,bundled
+Georgia,bundled
+Verdana,bundled
+Tahoma,bundled
+Courier New,bundled
+JetBrains Mono,ofl
+Cormorant,ofl
+Alfa Slab One,ofl

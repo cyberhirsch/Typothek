@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Test
+        run: cargo test --release --locked
+      # Scans the runner's Windows fonts and fails if scanning, loading the
+      # library or filtering is slower than the budget in PRD.md.
+      - name: Performance budget
+        run: target\release\typothek-cli.exe budget
+      - name: Parser against damaged fonts
+        run: target\release\typothek-cli.exe fuzz --files 100 --mutations 50
