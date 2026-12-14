@@ -161,6 +161,8 @@ pub struct App {
     custom_presets: Vec<String>,
     pub(crate) size_pt: f32,
     pub(crate) dark: bool,
+    /// Families rated with one star are left out of every view.
+    pub(crate) hide_one_star: bool,
     pub(crate) fg: Color32,
     pub(crate) bg: Color32,
     pub(crate) mode: Mode,
@@ -220,6 +222,7 @@ impl App {
         let mode = if get("activation_mode").as_deref() == Some("permanent") { Mode::Permanent } else { Mode::Session };
         let cache_mb = get("cache_mb").and_then(|v| v.parse().ok()).unwrap_or(128u32).clamp(32, 1024);
         let ui_scale = get("ui_scale").and_then(|v| v.parse().ok()).unwrap_or(1.0f32).clamp(0.75, 2.0);
+        let hide_one_star = get("hide_one_star").as_deref() == Some("1");
         let size_pt = get("size_pt").and_then(|v| v.parse().ok()).unwrap_or(32.0f32).clamp(8.0, 120.0);
         let view = opts.view.unwrap_or(if get("view").as_deref() == Some("grid") { View::Grid } else { View::List });
         let deactivate_previous = get("deactivate_previous").as_deref() == Some("1");
@@ -273,6 +276,7 @@ impl App {
             custom_presets,
             size_pt,
             dark,
+            hide_one_star,
             fg: Color32::WHITE,
             bg: Color32::BLACK,
             mode,
@@ -423,6 +427,7 @@ impl App {
     /// Runs the filter again and rebuilds the rows.
     pub(crate) fn refilter(&mut self) {
         let t = Instant::now();
+        self.filter.hide_one_star = self.hide_one_star;
         self.outcome = self.index.apply(&self.filter, self.sort, &self.snap);
         self.filter_ms = t.elapsed().as_secs_f32() * 1e3;
         self.rebuild_rows();
@@ -726,6 +731,14 @@ impl App {
                 }
             }
         }
+        if !self.dialogs.palette && !ctrl {
+            // 1 to 5 rate the selected families, 0 removes the rating.
+            for (n, key) in [K::Num0, K::Num1, K::Num2, K::Num3, K::Num4, K::Num5].into_iter().enumerate() {
+                if pressed(key) {
+                    self.rate_selection(if n == 0 { None } else { Some(n as u8) });
+                }
+            }
+        }
         if pressed(K::T) {
             self.dialogs.palette = !self.dialogs.palette;
         }
@@ -992,9 +1005,6 @@ impl App {
         if self.index.fam.get(family as usize).is_some_and(|a| a.active) {
             parts.push("active");
         }
-        if self.is_favorite(family) {
-            parts.push("★");
-        }
         if f.flags & FLAG_VARIABLE != 0 {
             parts.push("variable");
         }
@@ -1051,6 +1061,7 @@ impl App {
                 });
             });
         }
+        let mut heart: Option<u32> = None;
         area.show_rows(ui, row_h, rows.len(), |ui, range| {
             visible = range.clone();
             for r in range {
@@ -1095,13 +1106,39 @@ impl App {
                     };
                     ui.painter().add(egui::Shape::convex_polygon(pts, weak, egui::Stroke::NONE));
                 }
-                ui.painter().text(
+                let name_rect = ui.painter().text(
                     rect.left_top() + Vec2::new(indent, 4.0),
                     Align2::LEFT_TOP,
                     label,
                     FontId::proportional(12.0),
                     if matches!(rows[r], Row::Family(_)) { strong } else { weak },
                 );
+                // A heart after the family's name: click it to favorite.
+                let mut heart_clicked = false;
+                if matches!(rows[r], Row::Family(_)) {
+                    let fav = self.is_favorite(family);
+                    let hr = Rect::from_center_size(Pos2::new(name_rect.right() + 14.0, name_rect.center().y + 0.5), Vec2::splat(18.0));
+                    let hresp = ui
+                        .interact(hr, ui.scope_id().with(("heart", family)), Sense::click())
+                        .on_hover_text(if fav { "Remove from favorites" } else { "Add to favorites" });
+                    hresp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, fav, "Favorite"));
+                    let color = if fav || hresp.hovered() { HEART } else { weak };
+                    paint_heart(ui.painter(), hr.center(), 12.0, fav, color);
+                    if hresp.clicked() {
+                        heart_clicked = true;
+                        heart = Some(family);
+                    }
+                    let stars = self.index.fam.get(family as usize).map_or(0, |a| a.rating) as usize;
+                    if stars > 0 {
+                        ui.painter().text(
+                            Pos2::new(hr.right() + 4.0, name_rect.top()),
+                            Align2::LEFT_TOP,
+                            "★".repeat(stars),
+                            FontId::proportional(12.0),
+                            STAR,
+                        );
+                    }
+                }
                 let key = self.key(face, px, self.text_for(face), &none);
                 let shown = self.line(&key);
                 if let Some(s) = &shown {
@@ -1127,7 +1164,9 @@ impl App {
                 }
                 resp.context_menu(|ui| self.font_menu(ui));
                 let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
-                if resp.double_clicked() {
+                if heart_clicked {
+                    // The heart took the click.
+                } else if resp.double_clicked() {
                     clicked = Some((r, true, false, false));
                 } else if resp.clicked() {
                     let on_arrow = resp.interact_pointer_pos().is_some_and(|p| p.x < rect.left() + 24.0);
@@ -1136,6 +1175,9 @@ impl App {
             }
         });
 
+        if let Some(f) = heart {
+            self.toggle_favorite_family(f);
+        }
         // One screen ahead in the scroll direction, so rows arrive drawn.
         let n = visible.len().max(1);
         let ahead: Vec<usize> = if self.scroll_down {
@@ -1218,6 +1260,7 @@ impl App {
 
         let mut clicked = None;
         let mut context = None;
+        let mut heart: Option<u32> = None;
         let mut visible = 0..0;
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut area = egui::ScrollArea::vertical().id_salt("grid").auto_shrink(false);
@@ -1255,19 +1298,31 @@ impl App {
                         self.paint_line(ui, rect.left_top() + Vec2::new(10.0, 6.0), inner, &s);
                     }
                     let n = self.style_count[f as usize];
-                    ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).text(
+                    let name_rect = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).text(
                         rect.left_bottom() + Vec2::new(10.0, -8.0),
                         Align2::LEFT_BOTTOM,
                         &*fam.name,
                         FontId::proportional(12.0),
                         strong,
                     );
+                    let fav = self.is_favorite(f);
+                    let hr = Rect::from_center_size(Pos2::new(name_rect.right() + 14.0, name_rect.center().y + 0.5), Vec2::splat(18.0));
+                    let hresp = ui
+                        .interact(hr, ui.scope_id().with(("heart", f)), Sense::click())
+                        .on_hover_text(if fav { "Remove from favorites" } else { "Add to favorites" });
+                    hresp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, fav, "Favorite"));
+                    paint_heart(ui.painter(), hr.center(), 12.0, fav, if fav || hresp.hovered() { HEART } else { weak });
+                    let heart_clicked = hresp.clicked();
+                    if heart_clicked {
+                        heart = Some(f);
+                    }
                     let mut corner = Vec::new();
                     if self.index.fam.get(f as usize).is_some_and(|a| a.active) {
                         corner.push("active".to_string());
                     }
-                    if self.is_favorite(f) {
-                        corner.push("★".to_string());
+                    let stars = self.index.fam.get(f as usize).map_or(0, |a| a.rating) as usize;
+                    if stars > 0 {
+                        corner.push("★".repeat(stars));
                     }
                     if n > 1 {
                         corner.push(format!("{n} styles"));
@@ -1290,7 +1345,7 @@ impl App {
                         context = Some(f);
                     }
                     resp.context_menu(|ui| self.font_menu(ui));
-                    if resp.clicked() {
+                    if resp.clicked() && !heart_clicked {
                         clicked = Some(f);
                     }
                 }
@@ -1307,6 +1362,9 @@ impl App {
         if let Some(f) = clicked {
             let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
             self.click_family(f, ctrl, shift);
+        }
+        if let Some(f) = heart {
+            self.toggle_favorite_family(f);
         }
     }
 
@@ -1424,6 +1482,41 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         self.ui_ms = now.elapsed().as_secs_f32() * 1e3;
+    }
+}
+
+/// Color of rating stars.
+pub(crate) const STAR: Color32 = Color32::from_rgb(214, 150, 20);
+
+/// Color of a filled heart.
+pub(crate) const HEART: Color32 = Color32::from_rgb(226, 61, 88);
+
+/// Draws a heart `size` points wide around `center`: filled, or as an outline.
+pub(crate) fn paint_heart(painter: &egui::Painter, center: Pos2, size: f32, filled: bool, color: Color32) {
+    const N: usize = 36;
+    let k = size / 32.0;
+    let pts: Vec<Pos2> = (0..N)
+        .map(|i| {
+            let t = i as f32 / N as f32 * std::f32::consts::TAU;
+            let x = 16.0 * t.sin().powi(3);
+            let y = 13.0 * t.cos() - 5.0 * (2.0 * t).cos() - 2.0 * (3.0 * t).cos() - (4.0 * t).cos();
+            Pos2::new(center.x + x * k, center.y - (y + 2.25) * k)
+        })
+        .collect();
+    if filled {
+        // The shape is not convex; a fan around a point inside it fills it.
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(Pos2::new(center.x, center.y - 2.25 * k), color);
+        for p in &pts {
+            mesh.colored_vertex(*p, color);
+        }
+        for i in 0..N as u32 {
+            mesh.add_triangle(0, 1 + i, 1 + (i + 1) % N as u32);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        painter.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.0, color)));
+    } else {
+        painter.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.2, color)));
     }
 }
 

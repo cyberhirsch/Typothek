@@ -92,6 +92,8 @@ pub struct UserData {
     /// list id → family names, in list order
     pub list_items: HashMap<i64, Vec<String>>,
     pub recent: HashMap<String, i64>,
+    /// family name → stars, 1 to 5; unrated families are absent
+    pub ratings: HashMap<String, u8>,
     /// (scope, value) → license class key
     pub license_overrides: Vec<(String, String, String)>,
     /// Paths Typothek has activated, with the mode.
@@ -154,6 +156,11 @@ impl UserData {
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             u.recent.insert(r.get(0)?, r.get(1)?);
+        }
+        let mut st = c.prepare("SELECT family_name, stars FROM ratings")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            u.ratings.insert(r.get(0)?, r.get::<_, i64>(1)?.clamp(1, 5) as u8);
         }
         u.license_overrides = c
             .prepare("SELECT scope, scope_value, class FROM license_overrides")?
@@ -388,6 +395,22 @@ pub fn move_in_list(db: &Db, list_id: i64, family: &str, delta: i32) -> Result<(
     Ok(())
 }
 
+/// Rates families with 1 to 5 stars; `None` removes the rating.
+pub fn set_rating(db: &Db, families: &[&str], stars: Option<u8>) -> Result<()> {
+    let tx = db.conn.unchecked_transaction()?;
+    for f in families {
+        match stars {
+            Some(n) => tx.execute(
+                "INSERT OR REPLACE INTO ratings(family_name, stars) VALUES (?1, ?2)",
+                params![f, n.clamp(1, 5) as i64],
+            )?,
+            None => tx.execute("DELETE FROM ratings WHERE family_name = ?1", [f])?,
+        };
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn touch_recent(db: &Db, family: &str) -> Result<()> {
     db.conn.execute(
         "INSERT INTO recent(family_name, used_at) VALUES (?1, ?2)
@@ -497,6 +520,7 @@ pub fn export_json(db: &Db) -> Result<String> {
         .iter()
         .map(|(s, v, c)| json!({ "scope": s, "value": v, "class": c }))
         .collect();
+    let ratings: Vec<Value> = u.ratings.iter().map(|(f, n)| json!({ "family": f, "stars": n })).collect();
     let doc = json!({
         "typothek": 1,
         "tag_groups": groups,
@@ -505,6 +529,7 @@ pub fn export_json(db: &Db) -> Result<String> {
         "lists": lists,
         "class_corrections": classes,
         "license_corrections": licenses,
+        "ratings": ratings,
     });
     serde_json::to_string_pretty(&doc).map_err(|e| Error::Other(e.to_string()))
 }
@@ -620,6 +645,14 @@ pub fn import_json(db: &Db, text: &str) -> Result<ImportSummary> {
     for c in doc["class_corrections"].as_array().unwrap_or(&empty) {
         if let (Some(f), Some(class)) = (c["family"].as_str(), c["class"].as_i64()) {
             tx.execute("INSERT OR REPLACE INTO family_class(family_name, class) VALUES (?1, ?2)", params![f, class])?;
+        }
+    }
+    for c in doc["ratings"].as_array().unwrap_or(&empty) {
+        if let (Some(f), Some(n)) = (c["family"].as_str(), c["stars"].as_i64()) {
+            tx.execute(
+                "INSERT OR REPLACE INTO ratings(family_name, stars) VALUES (?1, ?2)",
+                params![f, n.clamp(1, 5)],
+            )?;
         }
     }
     for c in doc["license_corrections"].as_array().unwrap_or(&empty) {
@@ -864,5 +897,21 @@ mod tests {
         // A second run adds nothing.
         let again = import_google_tags(&db, csv, 50.0).unwrap();
         assert_eq!((again.family_tags, again.tags_created), (0, 0));
+    }
+
+    #[test]
+    fn ratings_are_kept_and_exported() {
+        let db = Db::open_in_memory().unwrap();
+        set_rating(&db, &["Alpha", "Beta"], Some(1)).unwrap();
+        set_rating(&db, &["Beta"], Some(4)).unwrap();
+        set_rating(&db, &["Gamma"], Some(9)).unwrap();
+        set_rating(&db, &["Alpha"], None).unwrap();
+        let u = UserData::load(&db).unwrap();
+        assert_eq!(u.ratings.get("Alpha"), None);
+        assert_eq!(u.ratings.get("Beta"), Some(&4));
+        assert_eq!(u.ratings.get("Gamma"), Some(&5), "more than five stars is five");
+        let other = Db::open_in_memory().unwrap();
+        import_json(&other, &export_json(&db).unwrap()).unwrap();
+        assert_eq!(UserData::load(&other).unwrap().ratings, u.ratings);
     }
 }

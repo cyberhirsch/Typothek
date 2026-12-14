@@ -14,6 +14,16 @@ use crate::{now_secs, Result};
 
 pub const SCHEMA_VERSION: i64 = 2;
 
+/// Tables added after schema version 2. They are created when missing, so
+/// an existing library gains them without a new schema version and an older
+/// build can still open it.
+const LATER_TABLES: &str = "
+CREATE TABLE IF NOT EXISTS ratings (
+    family_name TEXT PRIMARY KEY,
+    stars       INTEGER NOT NULL
+) WITHOUT ROWID;
+";
+
 const SCHEMA: &str = r#"
 CREATE TABLE sources (
     id           INTEGER PRIMARY KEY,
@@ -304,6 +314,7 @@ impl Db {
                 conn.execute_batch(&format!(
                     "BEGIN;\n{SCHEMA}\nPRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;"
                 ))?;
+                conn.execute_batch(LATER_TABLES)?;
                 let db = Db { conn };
                 crate::user::seed_tags(&db)?;
                 return Ok(db);
@@ -315,6 +326,7 @@ impl Db {
                 )))
             }
         }
+        conn.execute_batch(LATER_TABLES)?;
         Ok(Db { conn })
     }
 

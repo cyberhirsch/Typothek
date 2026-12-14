@@ -40,6 +40,8 @@ pub struct FamilyAgg {
     pub weight: u16,
     pub added_at: i64,
     pub recent: i64,
+    /// Stars from 1 to 5; 0 = not rated.
+    pub rating: u8,
     /// Lower-case text the search runs on: family, styles, foundry,
     /// designer and tags.
     pub haystack: String,
@@ -55,11 +57,12 @@ pub enum Sort {
     StyleCount,
     Weight,
     RecentlyUsed,
+    Rating,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 5] =
-        [Sort::Name, Sort::DateAdded, Sort::StyleCount, Sort::Weight, Sort::RecentlyUsed];
+    pub const ALL: [Sort; 6] =
+        [Sort::Name, Sort::DateAdded, Sort::StyleCount, Sort::Weight, Sort::RecentlyUsed, Sort::Rating];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -68,6 +71,7 @@ impl Sort {
             Sort::StyleCount => "Number of styles",
             Sort::Weight => "Weight",
             Sort::RecentlyUsed => "Recently used",
+            Sort::Rating => "Rating",
         }
     }
 }
@@ -82,11 +86,22 @@ pub struct Filter {
     pub styles_max: u16,
     pub weight_min: u16,
     pub weight_max: u16,
+    /// Leave out families rated with one star. A view setting more than a
+    /// filter: `clear` keeps it and `is_empty` does not look at it.
+    pub hide_one_star: bool,
 }
 
 impl Default for Filter {
     fn default() -> Self {
-        Filter { sel: Vec::new(), text: String::new(), styles_min: 1, styles_max: 0, weight_min: 1, weight_max: 1000 }
+        Filter {
+            sel: Vec::new(),
+            text: String::new(),
+            styles_min: 1,
+            styles_max: 0,
+            weight_min: 1,
+            weight_max: 1000,
+            hide_one_star: false,
+        }
     }
 }
 
@@ -133,7 +148,7 @@ impl Filter {
     }
 
     pub fn clear(&mut self) {
-        *self = Filter::default();
+        *self = Filter { hide_one_star: self.hide_one_star, ..Filter::default() };
     }
 }
 
@@ -297,6 +312,19 @@ impl Index {
         let o_in_project = b.option(g_status, "in-project", "In a project");
         let o_untagged = b.option(g_status, "untagged", "Untagged");
         let o_duplicate = b.option(g_status, "duplicate", "Has duplicate files");
+
+        let g_rating = b.group("rating", "Rating", None);
+        let o_rating: Vec<u32> = [
+            ("5", "★★★★★"),
+            ("4", "★★★★"),
+            ("3", "★★★"),
+            ("2", "★★"),
+            ("1", "★"),
+            ("none", "Not rated"),
+        ]
+        .iter()
+        .map(|(k, l)| b.option(g_rating, k, l))
+        .collect();
 
         let g_list = b.group("list", "Lists", None);
         let mut o_list: HashMap<i64, u32> = HashMap::new();
@@ -472,6 +500,8 @@ impl Index {
                 .map(|x| x.weight)
                 .unwrap_or(400);
             agg.recent = user.recent.get(&*f.name).copied().unwrap_or(0);
+            agg.rating = user.ratings.get(&*f.name).copied().unwrap_or(0).min(5);
+            set.push(o_rating[if agg.rating == 0 { 5 } else { 5 - agg.rating as usize }]);
             agg.haystack = hay;
             fam.push(agg);
             rows.push(set);
@@ -558,6 +588,9 @@ impl Index {
             if !terms.iter().all(|t| agg.haystack.contains(t)) {
                 continue;
             }
+            if filter.hide_one_star && agg.rating == 1 {
+                continue;
+            }
             let row = &self.bits[i * w..(i + 1) * w];
             let mut failed: Option<usize> = None;
             let mut fails = 0;
@@ -597,6 +630,7 @@ impl Index {
             Sort::StyleCount => out.families.sort_by_key(|f| std::cmp::Reverse(self.fam[*f as usize].styles)),
             Sort::Weight => out.families.sort_by_key(|f| self.fam[*f as usize].weight),
             Sort::RecentlyUsed => out.families.sort_by_key(|f| std::cmp::Reverse(self.fam[*f as usize].recent)),
+            Sort::Rating => out.families.sort_by_key(|f| std::cmp::Reverse(self.fam[*f as usize].rating)),
         }
         let _ = snap;
         out

@@ -200,9 +200,35 @@ impl App {
                 }
             });
         });
+        ui.horizontal(|ui| {
+            // Click a star to rate; click the current rating again to remove it.
+            let rating = self.index.fam.get(fam_index as usize).map_or(0, |a| a.rating);
+            ui.spacing_mut().item_spacing.x = 1.0;
+            let mut set: Option<Option<u8>> = None;
+            for n in 1..=5u8 {
+                let on = n <= rating;
+                let text = egui::RichText::new(if on { "★" } else { "☆" })
+                    .size(17.0)
+                    .color(if on { crate::app::STAR } else { ui.visuals().weak_text_color() });
+                let star = ui
+                    .add(egui::Label::new(text).sense(egui::Sense::click()))
+                    .on_hover_text(format!("{n} of 5 (key {n}); 0 removes the rating"));
+                if star.clicked() {
+                    set = Some(if n == rating { None } else { Some(n) });
+                }
+            }
+            if let Some(stars) = set {
+                self.select_family(fam_index);
+                self.rate_selection(stars);
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             let fav = self.is_favorite(fam_index);
-            if ui.button(if fav { "★ Favorite" } else { "☆ Favorite" }).on_hover_text("F").clicked() {
+            let fav_button = ui.button("      Favorite").on_hover_text("F");
+            let at = egui::Pos2::new(fav_button.rect.left() + 13.0, fav_button.rect.center().y + 0.5);
+            let heart_color = if fav { crate::app::HEART } else { ui.visuals().text_color() };
+            crate::app::paint_heart(ui.painter(), at, 11.0, fav, heart_color);
+            if fav_button.clicked() {
                 self.select_family(fam_index);
                 self.toggle_favorite();
             }

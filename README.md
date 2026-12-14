@@ -20,6 +20,8 @@ rely on it.
 - **Tag.** Tag groups for feeling, appearance, serif and sans styles and
   seasons are built in; add your own. Tag many fonts at once from the menu,
   with the tag palette (T, then number keys), or by dragging them onto a tag.
+- **Rate.** One to five stars per family, as a filter and a sort order;
+  "Hide 1-star fonts" keeps the ones you ruled out off the screen.
 - **Favorites, lists and projects.** A project is a list with notes, a folder
   and one-click activation of all its fonts.
 - **Activate and deactivate** fonts for your Windows account, until sign-out
@@ -73,7 +75,8 @@ another place.
 | Arrows, Page Up / Down, Home, End | Move through the list or grid |
 | Enter, Right, Left | Open or close a family's styles |
 | Ctrl+A, Ctrl+click, Shift+click | Select several families |
-| F | Favorite |
+| F, or click the heart after a name | Favorite |
+| 1 to 5, 0 | Rate the selected families with stars; 0 removes the rating |
 | T, then 1–9 and 0 | Tag palette |
 | P | Pin to compare |
 | Del | Remove the selected families from the open list or project (font files are never deleted) |

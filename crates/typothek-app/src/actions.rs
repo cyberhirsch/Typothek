@@ -67,6 +67,34 @@ impl App {
         self.after_change(r, "");
     }
 
+    /// Rates the selected families with 1 to 5 stars; `None` removes the rating.
+    pub(crate) fn rate_selection(&mut self, stars: Option<u8>) {
+        let names = self.sel_names();
+        if names.is_empty() {
+            return;
+        }
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let r = user::set_rating(&self.db, &refs, stars);
+        let done = match stars {
+            Some(1) if self.hide_one_star => format!("Rated {} with 1 star: hidden now", families_text(names.len())),
+            Some(n) => format!("Rated {} with {n} {}", families_text(names.len()), if n == 1 { "star" } else { "stars" }),
+            None => format!("Removed the rating of {}", families_text(names.len())),
+        };
+        self.after_change(r, &done);
+    }
+
+    /// Favorites one family, or removes it from the favorites; the selection stays.
+    pub(crate) fn toggle_favorite_family(&mut self, family: u32) {
+        let Some(fav) = self.user.favorites_id() else { return };
+        let name = self.snap.families[family as usize].name.to_string();
+        let r = if self.is_favorite(family) {
+            user::remove_from_list(&self.db, fav, &[&name])
+        } else {
+            user::add_to_list(&self.db, fav, &[&name])
+        };
+        self.after_change(r, "");
+    }
+
     fn after_change<T>(&mut self, result: typothek_core::Result<T>, done: &str) {
         match result {
             Ok(_) => {
@@ -464,6 +492,18 @@ impl App {
                 ui.close();
             }
         }
+        ui.menu_button("Rate", |ui| {
+            for n in (1..=5u8).rev() {
+                if ui.button("★".repeat(n as usize)).clicked() {
+                    self.rate_selection(Some(n));
+                    ui.close();
+                }
+            }
+            if ui.button("No rating").clicked() {
+                self.rate_selection(None);
+                ui.close();
+            }
+        });
         ui.menu_button("Tag", |ui| {
             for group in self.user.groups.clone() {
                 ui.menu_button(&group.name, |ui| {

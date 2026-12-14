@@ -60,8 +60,13 @@ impl App {
                 self.user.lists.iter().filter(|l| l.kind == kind).map(|l| (l.id, l.name.clone())).collect();
             for (id, name) in lists {
                 let n = self.user.list_items.get(&id).map_or(0, Vec::len);
-                let label = if kind == "favorites" { format!("★ {name}  ·  {n}") } else { format!("{name}  ·  {n}") };
+                // Room for the heart in front of the favorites.
+                let label = if kind == "favorites" { format!("      {name}  ·  {n}") } else { format!("{name}  ·  {n}") };
                 let resp = ui.selectable_label(current == Some(id), label);
+                if kind == "favorites" {
+                    let at = egui::Pos2::new(resp.rect.left() + 14.0, resp.rect.center().y + 0.5);
+                    crate::app::paint_heart(ui.painter(), at, 11.0, true, crate::app::HEART);
+                }
                 // Fonts dragged from the list land here.
                 if resp.dnd_hover_payload::<DragFonts>().is_some() {
                     ui.painter().rect_stroke(
@@ -182,6 +187,15 @@ impl App {
             }
         });
 
+        if ui
+            .checkbox(&mut self.hide_one_star, "Hide 1-star fonts")
+            .on_hover_text("Fonts you rated with one star are left out of every view, also of lists and projects.")
+            .changed()
+        {
+            self.save_setting("hide_one_star", if self.hide_one_star { "1" } else { "0" });
+            self.refilter();
+        }
+
         // Number of styles and weight range.
         let mut changed = false;
         let max_styles = self.index.fam.iter().map(|f| f.styles).max().unwrap_or(1).max(2);
@@ -209,7 +223,7 @@ impl App {
 
         let order = [
             "script", "language", "*tags", "class", "technology", "format", "axes", "italic", "width", "x-height",
-            "contrast", "license", "license-use", "status", "source", "foundry", "designer",
+            "contrast", "license", "license-use", "status", "rating", "source", "foundry", "designer",
         ];
         let mut groups: Vec<usize> = Vec::new();
         for key in order {
